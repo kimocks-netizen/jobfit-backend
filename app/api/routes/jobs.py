@@ -74,7 +74,6 @@ async def get_session(session_id: str, user_id: str = Depends(get_current_user_i
 @router.get("", response_model=dict)
 async def list_jobs(
     fit_threshold: int = 45,
-    fit_label: str = None,
     work_mode: str = None,
     limit: int = 20,
     offset: int = 0,
@@ -85,12 +84,24 @@ async def list_jobs(
         db.table("jobs")
         .select("*, fit_scores(*)")
         .eq("user_id", user_id)
-        .gte("fit_scores.fit_pct", fit_threshold)
+        .order("fetched_at", desc=True)
+        .range(offset, offset + limit - 1)
     )
     if work_mode:
         query = query.eq("work_mode", work_mode)
-    result = query.order("fit_scores.fit_pct", desc=True).range(offset, offset + limit - 1).execute()
-    return {"data": result.data, "total": len(result.data), "offset": offset}
+    result = query.execute()
+
+    # Filter by fit_threshold and sort by fit_pct in Python
+    jobs = []
+    for j in (result.data or []):
+        scores = j.get("fit_scores") or []
+        score = scores[0] if scores else None
+        if score and score.get("fit_pct", 0) >= fit_threshold:
+            j["fit_score"] = score
+            jobs.append(j)
+
+    jobs.sort(key=lambda j: j["fit_score"]["fit_pct"], reverse=True)
+    return {"data": jobs, "total": len(jobs), "offset": offset}
 
 
 @router.get("/{job_id}", response_model=dict)
