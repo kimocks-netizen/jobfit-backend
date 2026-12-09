@@ -42,13 +42,14 @@ def _load_from_ssm() -> dict:
         ssm = boto3.client("ssm", region_name="af-south-1")
         paginator = ssm.get_paginator("get_parameters_by_path")
         params = {}
-        for page in paginator.paginate(Path="/jobfit", Recursive=True, WithDecryption=True):  # noqa: E501
+        for page in paginator.paginate(Path="/jobfit", Recursive=True, WithDecryption=True):
             for p in page["Parameters"]:
-                # /jobfit/supabase/url → SUPABASE_URL
-                key = p["Name"].replace("/jobfit/", "").replace("/", "_").upper()
+                key = p["Name"].removeprefix("/jobfit/").replace("/", "_").upper()
                 params[key] = p["Value"]
+        print(f"[SSM] Loaded {len(params)} params")
         return params
-    except Exception:
+    except Exception as e:
+        print(f"[SSM] Failed: {e}")
         return {}
 
 

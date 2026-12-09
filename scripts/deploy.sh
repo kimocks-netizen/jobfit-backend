@@ -89,7 +89,8 @@ sam deploy \
   --profile "$PROFILE" \
   --region "$REGION" \
   --stack-name "$STACK" \
-  --capabilities CAPABILITY_IAM \
+  --capabilities CAPABILITY_NAMED_IAM \
+  --resolve-s3 \
   --no-fail-on-empty-changeset \
   2>&1
 
