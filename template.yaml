@@ -1,0 +1,123 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: JobFit AI — FastAPI backend (API Gateway HTTP API + Lambda)
+
+# ── Parameters ────────────────────────────────────────────────────────────────
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+
+# ── Globals ───────────────────────────────────────────────────────────────────
+Globals:
+  Function:
+    Runtime: python3.13
+    Timeout: 30
+    MemorySize: 512
+    Environment:
+      Variables:
+        ENVIRONMENT: !Ref Environment
+        # Tells config.py to load secrets from SSM (not .env)
+        USE_SSM: "true"
+
+# ── Resources ─────────────────────────────────────────────────────────────────
+Resources:
+
+  # ── IAM Role ────────────────────────────────────────────────────────────────
+  JobFitFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "jobfit-lambda-role-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: JobFitLambdaPolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # SSM — read all /jobfit/* params
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                  - ssm:GetParametersByPath
+                Resource: !Sub "arn:aws:ssm:af-south-1:${AWS::AccountId}:parameter/jobfit/*"
+
+              # KMS — decrypt SecureString params
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                Resource: !Sub "arn:aws:kms:af-south-1:${AWS::AccountId}:key/*"
+
+              # S3 — CV bucket (us-east-1)
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:DeleteObject
+                Resource: "arn:aws:s3:::jobfit-cv-store/*"
+
+              # Bedrock — Claude + Nova models (us-east-1)
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-5-haiku-20241022-v1:0"
+                  - "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-5-sonnet-20241022-v2:0"
+                  - "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0"
+
+  # ── Lambda Function ──────────────────────────────────────────────────────────
+  JobFitFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "jobfit-api-${Environment}"
+      CodeUri: .
+      Handler: app.main.handler
+      Role: !GetAtt JobFitFunctionRole.Arn
+      Events:
+        ApiRoot:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref JobFitHttpApi
+            Path: /
+            Method: ANY
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref JobFitHttpApi
+            Path: /{proxy+}
+            Method: ANY
+    Metadata:
+      BuildMethod: python3.13
+
+  # ── HTTP API Gateway ─────────────────────────────────────────────────────────
+  JobFitHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Name: !Sub "jobfit-api-${Environment}"
+      CorsConfiguration:
+        AllowOrigins:
+          - "http://localhost:5173"
+          - "https://jobfitai.co.za"
+        AllowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+        AllowHeaders: ["Content-Type", "Authorization"]
+        MaxAge: 600
+
+# ── Outputs ───────────────────────────────────────────────────────────────────
+Outputs:
+  ApiEndpoint:
+    Description: HTTP API endpoint URL
+    Value: !Sub "https://${JobFitHttpApi}.execute-api.af-south-1.amazonaws.com"
+
+  FunctionArn:
+    Description: Lambda function ARN
+    Value: !GetAtt JobFitFunction.Arn

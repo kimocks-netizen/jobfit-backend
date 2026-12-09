@@ -42,7 +42,7 @@ def _load_from_ssm() -> dict:
         ssm = boto3.client("ssm", region_name="af-south-1")
         paginator = ssm.get_paginator("get_parameters_by_path")
         params = {}
-        for page in paginator.paginate(Path="/jobfit", Recursive=True, WithDecryption=True):
+        for page in paginator.paginate(Path="/jobfit", Recursive=True, WithDecryption=True):  # noqa: E501
             for p in page["Parameters"]:
                 # /jobfit/supabase/url → SUPABASE_URL
                 key = p["Name"].replace("/jobfit/", "").replace("/", "_").upper()
@@ -55,9 +55,12 @@ def _load_from_ssm() -> dict:
 @lru_cache
 def get_settings() -> Settings:
     import os
-    if os.getenv("ENVIRONMENT", "development") != "development":
+    use_ssm = (
+        os.getenv("USE_SSM") == "true"
+        or os.getenv("ENVIRONMENT", "development") not in ("development", "")
+    )
+    if use_ssm:
         ssm_values = _load_from_ssm()
-        # Map SSM keys to Settings field names (lowercase)
         env_map = {k.lower(): v for k, v in ssm_values.items()}
         return Settings(**env_map)
     return Settings()
