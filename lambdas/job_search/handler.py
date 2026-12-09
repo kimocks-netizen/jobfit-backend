@@ -116,28 +116,30 @@ def _fetch_careerjet(query: str, location: str, pages: int = 2) -> list[dict]:
     try:
         for page in range(1, pages + 1):
             r = httpx.get(
-                "http://public.api.careerjet.net/search",
+                "https://search.api.careerjet.net/v4/query",
                 params={
                     "locale_code": "en_ZA",
                     "keywords": query,
                     "location": location or "South Africa",
-                    "pagesize": 20,
+                    "page_size": 20,
                     "page": page,
-                    "affid": settings.careerjet_affid,
+                    "sort": "date",
                     "user_ip": "1.2.3.4",
                     "user_agent": "JobFitAI/1.0",
                 },
-                headers={"Referer": "https://jobfitai.co.za"},
+                auth=(settings.careerjet_affid, ""),
+                headers={"Referer": "https://www.vula-pay.co.za/"},
                 timeout=20,
             )
             r.raise_for_status()
             data = r.json()
             if data.get("type") != "JOBS":
+                print(f"[CareerJet] non-JOBS response: {data.get('type')} — {data.get('message','')}")
                 break
             for j in data.get("jobs", []):
                 jobs.append({
                     "source": "careerjet",
-                    "source_job_id": j.get("url", "")[-40:],  # use URL tail as ID
+                    "source_job_id": j.get("url", "")[-40:],
                     "publisher": "CareerJet",
                     "title": j.get("title", ""),
                     "company": j.get("company", ""),
@@ -149,10 +151,10 @@ def _fetch_careerjet(query: str, location: str, pages: int = 2) -> list[dict]:
                     "country": "ZA",
                     "is_remote": False,
                     "employment_type": "",
-                    "salary_min": None,
-                    "salary_max": None,
-                    "salary_currency": "ZAR",
-                    "salary_period": "",
+                    "salary_min": j.get("salary_min"),
+                    "salary_max": j.get("salary_max"),
+                    "salary_currency": j.get("salary_currency_code", "ZAR"),
+                    "salary_period": j.get("salary_type", ""),
                     "salary_raw": j.get("salary", ""),
                     "posted_at": j.get("date"),
                 })
