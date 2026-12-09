@@ -1,0 +1,77 @@
+from fastapi import APIRouter, HTTPException, Depends
+from app.schemas.models import JobSearchRequest, JobResult, SearchSessionOut
+from app.core.deps import get_current_user_id
+from app.db.connection import get_db
+from datetime import datetime, timezone
+import uuid
+
+router = APIRouter(prefix="/jobs", tags=["jobs"])
+
+
+@router.post("/search")
+async def trigger_search(body: JobSearchRequest, user_id: str = Depends(get_current_user_id)):
+    db = get_db()
+    session_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+
+    db.table("search_sessions").insert({
+        "id": session_id,
+        "user_id": user_id,
+        "query": body.query,
+        "location": body.location,
+        "work_mode": body.work_mode,
+        "time_filter": body.time_filter,
+        "fit_threshold": body.fit_threshold,
+        "status": "running",
+        "jobs_fetched": 0,
+        "jobs_scored": 0,
+        "jobs_shown": 0,
+        "triggered_at": now,
+        "completed_at": None,
+        "error": None,
+    }).execute()
+
+    # TODO: invoke job_search Lambda async here
+    # lambda_service.invoke_async("fn-job-search", {"session_id": session_id, "user_id": user_id, ...})
+
+    return {"session_id": session_id, "message": "Job scan triggered", "estimated_seconds": 30}
+
+
+@router.get("/session/{session_id}", response_model=SearchSessionOut)
+async def get_session(session_id: str, user_id: str = Depends(get_current_user_id)):
+    db = get_db()
+    result = db.table("search_sessions").select("*").eq("id", session_id).eq("user_id", user_id).single().execute()
+    if not result.data:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Session not found"})
+    return SearchSessionOut(**result.data)
+
+
+@router.get("", response_model=dict)
+async def list_jobs(
+    fit_threshold: int = 45,
+    fit_label: str = None,
+    work_mode: str = None,
+    limit: int = 20,
+    offset: int = 0,
+    user_id: str = Depends(get_current_user_id),
+):
+    db = get_db()
+    query = (
+        db.table("jobs")
+        .select("*, fit_scores(*)")
+        .eq("user_id", user_id)
+        .gte("fit_scores.fit_pct", fit_threshold)
+    )
+    if work_mode:
+        query = query.eq("work_mode", work_mode)
+    result = query.order("fit_scores.fit_pct", desc=True).range(offset, offset + limit - 1).execute()
+    return {"data": result.data, "total": len(result.data), "offset": offset}
+
+
+@router.get("/{job_id}", response_model=dict)
+async def get_job(job_id: str, user_id: str = Depends(get_current_user_id)):
+    db = get_db()
+    result = db.table("jobs").select("*, fit_scores(*)").eq("id", job_id).eq("user_id", user_id).single().execute()
+    if not result.data:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Job not found"})
+    return result.data

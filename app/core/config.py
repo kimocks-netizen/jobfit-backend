@@ -1,0 +1,63 @@
+import boto3
+from functools import lru_cache
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    # AWS
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    aws_region_data: str = "af-south-1"
+    aws_region_bedrock: str = "us-east-1"
+
+    # Supabase
+    supabase_url: str = ""
+    supabase_secret_key: str = ""
+    supabase_jwt_secret: str = ""
+
+    # Job Search APIs
+    jsearch_api_key: str = ""
+    adzuna_app_id: str = ""
+    adzuna_app_key: str = ""
+    careerjet_affid: str = ""
+
+    # App
+    jwt_secret: str = ""
+    environment: str = "development"
+
+    # S3
+    cv_s3_bucket: str = "jobfit-cv-store"
+    cv_s3_bucket_region: str = "us-east-1"
+
+    # Bedrock
+    bedrock_agent_id: str = ""
+    bedrock_agent_alias_id: str = ""
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+
+def _load_from_ssm() -> dict:
+    """Load all /jobfit/* parameters from SSM Parameter Store."""
+    try:
+        ssm = boto3.client("ssm", region_name="af-south-1")
+        paginator = ssm.get_paginator("get_parameters_by_path")
+        params = {}
+        for page in paginator.paginate(Path="/jobfit", Recursive=True, WithDecryption=True):
+            for p in page["Parameters"]:
+                # /jobfit/supabase/url → SUPABASE_URL
+                key = p["Name"].replace("/jobfit/", "").replace("/", "_").upper()
+                params[key] = p["Value"]
+        return params
+    except Exception:
+        return {}
+
+
+@lru_cache
+def get_settings() -> Settings:
+    import os
+    if os.getenv("ENVIRONMENT", "development") != "development":
+        ssm_values = _load_from_ssm()
+        # Map SSM keys to Settings field names (lowercase)
+        env_map = {k.lower(): v for k, v in ssm_values.items()}
+        return Settings(**env_map)
+    return Settings()
