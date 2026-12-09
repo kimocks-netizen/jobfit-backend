@@ -108,6 +108,7 @@ Resources:
         AllowOrigins:
           - "http://localhost:5173"
           - "https://jobfitai.co.za"
+          - "https://jobfit-web-green.vercel.app"
         AllowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
         AllowHeaders: ["Content-Type", "Authorization"]
         MaxAge: 600

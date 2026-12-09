@@ -13,7 +13,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "https://jobfitai.co.za"],
+    allow_origins=["http://localhost:5173", "https://jobfitai.co.za", "https://jobfit-web-green.vercel.app"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
