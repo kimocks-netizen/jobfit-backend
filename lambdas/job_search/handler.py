@@ -256,10 +256,11 @@ def handler(event: dict, context) -> dict:
         profile_result = db.table("user_profiles").select("*").eq("user_id", user_id).single().execute()
         profile = profile_result.data or {}
 
-        # Add temp IDs for scoring
+        # Add IDs and user_id before scoring
         for j in all_jobs:
             if "id" not in j:
                 j["id"] = str(uuid.uuid4())
+            j["user_id"] = user_id
 
         # 3. Score with Bedrock (batch, max 20 at a time to stay within token limits)
         scored = []
@@ -278,6 +279,7 @@ def handler(event: dict, context) -> dict:
         score_map = {s["job_id"]: s for s in scored}
         saved = 0
         for j in all_jobs:
+            j["user_id"] = user_id  # ensure user_id is set before upsert
             try:
                 db.table("jobs").upsert(j, on_conflict="source,source_job_id,user_id").execute()
             except Exception as e:
