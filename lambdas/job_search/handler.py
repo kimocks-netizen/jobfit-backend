@@ -241,10 +241,11 @@ def handler(event: dict, context) -> dict:
         print(f"[job_search] Fetching jobs for: {query} in {location}")
         jsearch_jobs = _fetch_jsearch(query, location)
         adzuna_jobs = _fetch_adzuna(query, location)
-        careerjet_jobs = _fetch_careerjet(query, location)
+        # CareerJet disabled — IP restriction issue, see JFA_Docs/careerjet-issue.md
+        # careerjet_jobs = _fetch_careerjet(query, location)
 
-        all_jobs = _dedupe(jsearch_jobs + adzuna_jobs + careerjet_jobs)
-        print(f"[job_search] Fetched {len(all_jobs)} unique jobs (jsearch={len(jsearch_jobs)}, adzuna={len(adzuna_jobs)}, careerjet={len(careerjet_jobs)})")
+        all_jobs = _dedupe(jsearch_jobs + adzuna_jobs)
+        print(f"[job_search] Fetched {len(all_jobs)} unique jobs (jsearch={len(jsearch_jobs)}, adzuna={len(adzuna_jobs)})")
 
         # Update session: jobs_fetched
         db.table("search_sessions").update({
