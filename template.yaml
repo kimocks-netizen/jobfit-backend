@@ -2,13 +2,6 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: JobFit AI — FastAPI backend (API Gateway HTTP API + Lambda)
 
-# ── Parameters ────────────────────────────────────────────────────────────────
-Parameters:
-  Environment:
-    Type: String
-    Default: dev
-    AllowedValues: [dev, prod]
-
 # ── Globals ───────────────────────────────────────────────────────────────────
 Globals:
   Function:
@@ -17,8 +10,7 @@ Globals:
     MemorySize: 512
     Environment:
       Variables:
-        ENVIRONMENT: !Ref Environment
-        # Tells config.py to load secrets from SSM (not .env)
+        ENVIRONMENT: production
         USE_SSM: "true"
 
 # ── Resources ─────────────────────────────────────────────────────────────────
@@ -28,7 +20,7 @@ Resources:
   JobFitFunctionRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub "jobfit-lambda-role-${Environment}"
+      RoleName: jobfit-lambda-role
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -79,7 +71,7 @@ Resources:
   JobFitFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: !Sub "jobfit-api-${Environment}"
+      FunctionName: jobfit-api
       CodeUri: .
       Handler: app.main.handler
       Role: !GetAtt JobFitFunctionRole.Arn
@@ -103,7 +95,7 @@ Resources:
   JobFitHttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
-      Name: !Sub "jobfit-api-${Environment}"
+      Name: jobfit-api
       CorsConfiguration:
         AllowOrigins:
           - "http://localhost:5173"
