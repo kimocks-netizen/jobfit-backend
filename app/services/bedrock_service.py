@@ -2,8 +2,8 @@ import json
 import boto3
 from app.core.config import get_settings
 
-HAIKU = "anthropic.claude-3-5-haiku-20241022-v1:0"
-SONNET = "anthropic.claude-3-5-sonnet-20241022-v2:0"
+HAIKU = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+SONNET = "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
 
 
 def _bedrock():

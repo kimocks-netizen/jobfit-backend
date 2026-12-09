@@ -59,15 +59,24 @@ Resources:
                   - s3:DeleteObject
                 Resource: "arn:aws:s3:::jobfit-cv-store/*"
 
-              # Bedrock — Claude + Nova models (us-east-1)
+              # Lambda — invoke job_search worker
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource: !Sub "arn:aws:lambda:af-south-1:${AWS::AccountId}:function:jobfit-job-search"
+
+              # Bedrock — Claude inference profiles (us-east-1)
               - Effect: Allow
                 Action:
                   - bedrock:InvokeModel
                   - bedrock:InvokeModelWithResponseStream
                 Resource:
-                  - "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-5-haiku-20241022-v1:0"
-                  - "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-3-5-sonnet-20241022-v2:0"
-                  - "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0"
+                  - "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"
+                  - "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0"
+                  - "arn:aws:bedrock:us-east-1:*:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0"
+                  - "arn:aws:bedrock:us-east-1:*:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+                  - "arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"
+                  - "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0"
 
   # ── Lambda Function ──────────────────────────────────────────────────────────
   JobFitFunction:
@@ -106,6 +115,19 @@ Resources:
         AllowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
         AllowHeaders: ["Content-Type", "Authorization"]
         MaxAge: 600
+
+  # ── Job Search Worker Lambda ─────────────────────────────────────────────────
+  JobSearchFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: jobfit-job-search
+      CodeUri: .
+      Handler: lambdas.job_search.handler.handler
+      Role: !GetAtt JobFitFunctionRole.Arn
+      Timeout: 300
+      MemorySize: 512
+    Metadata:
+      BuildMethod: python3.13
 
 # ── Outputs ───────────────────────────────────────────────────────────────────
 Outputs:

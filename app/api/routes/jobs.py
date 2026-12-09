@@ -1,8 +1,11 @@
 from fastapi import APIRouter, HTTPException, Depends
 from app.schemas.models import JobSearchRequest, JobResult, SearchSessionOut
 from app.core.deps import get_current_user_id
+from app.core.config import get_settings
 from app.db.connection import get_db
 from datetime import datetime, timezone
+import boto3
+import json
 import uuid
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -31,8 +34,30 @@ async def trigger_search(body: JobSearchRequest, user_id: str = Depends(get_curr
         "error": None,
     }).execute()
 
-    # TODO: invoke job_search Lambda async here
-    # lambda_service.invoke_async("fn-job-search", {"session_id": session_id, "user_id": user_id, ...})
+    # Invoke job_search Lambda async
+    try:
+        settings = get_settings()
+        lam = boto3.client(
+            "lambda",
+            region_name=settings.aws_region_data,
+            aws_access_key_id=settings.aws_access_key_id,
+            aws_secret_access_key=settings.aws_secret_access_key,
+        )
+        lam.invoke(
+            FunctionName="jobfit-job-search",
+            InvocationType="Event",  # async
+            Payload=json.dumps({
+                "session_id": session_id,
+                "user_id": user_id,
+                "query": body.query,
+                "location": body.location or "South Africa",
+                "work_mode": body.work_mode,
+                "fit_threshold": body.fit_threshold,
+            }),
+        )
+    except Exception as e:
+        print(f"[jobs/search] Lambda invoke error: {e}")
+        # Don't fail the request — session is created, worker will be triggered manually or retried
 
     return {"session_id": session_id, "message": "Job scan triggered", "estimated_seconds": 30}
 
