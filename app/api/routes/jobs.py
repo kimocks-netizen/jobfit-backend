@@ -75,29 +75,47 @@ async def get_session(session_id: str, user_id: str = Depends(get_current_user_i
 async def list_jobs(
     fit_threshold: int = 45,
     work_mode: str = None,
-    limit: int = 20,
+    session_id: str = None,
+    limit: int = 50,
     offset: int = 0,
     user_id: str = Depends(get_current_user_id),
 ):
     db = get_db()
-    query = (
-        db.table("jobs")
-        .select("*, fit_scores(*)")
-        .eq("user_id", user_id)
-        .order("fetched_at", desc=True)
-        .range(offset, offset + limit - 1)
-    )
+
+    # If session_id provided, only return jobs from that session
+    if session_id:
+        session_result = db.table("search_sessions").select("triggered_at").eq("id", session_id).eq("user_id", user_id).single().execute()
+        if not session_result.data:
+            return {"data": [], "total": 0, "offset": offset}
+        triggered_at = session_result.data["triggered_at"]
+        query = (
+            db.table("jobs")
+            .select("*, fit_scores(*)")
+            .eq("user_id", user_id)
+            .gte("fetched_at", triggered_at)
+            .order("fetched_at", desc=True)
+            .range(offset, offset + limit - 1)
+        )
+    else:
+        query = (
+            db.table("jobs")
+            .select("*, fit_scores(*)")
+            .eq("user_id", user_id)
+            .order("fetched_at", desc=True)
+            .range(offset, offset + limit - 1)
+        )
+
     if work_mode:
         query = query.eq("work_mode", work_mode)
     result = query.execute()
 
-    # Filter by fit_threshold and sort by fit_pct in Python
     jobs = []
     for j in (result.data or []):
         scores = j.get("fit_scores") or []
         score = scores[0] if scores else None
         if score and score.get("fit_pct", 0) >= fit_threshold:
             j["fit_score"] = score
+            j["location"] = j.get("location_raw") or j.get("city") or ""
             jobs.append(j)
 
     jobs.sort(key=lambda j: j["fit_score"]["fit_pct"], reverse=True)
@@ -110,4 +128,8 @@ async def get_job(job_id: str, user_id: str = Depends(get_current_user_id)):
     result = db.table("jobs").select("*, fit_scores(*)").eq("id", job_id).eq("user_id", user_id).single().execute()
     if not result.data:
         raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Job not found"})
-    return result.data
+    job = result.data
+    scores = job.get("fit_scores") or []
+    job["fit_score"] = scores[0] if scores else None
+    job["location"] = job.get("location_raw") or job.get("city") or ""
+    return job

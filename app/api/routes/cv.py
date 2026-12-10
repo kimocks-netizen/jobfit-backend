@@ -1,10 +1,17 @@
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, status
+from pydantic import BaseModel
+from typing import Optional
 from app.schemas.models import CVMeta
 from app.core.deps import get_current_user_id
 from app.db.connection import get_db
 from app.services.s3_service import upload_cv, get_signed_url, delete_cv
 from datetime import datetime, timezone
 import uuid
+
+
+class CVContentUpdate(BaseModel):
+    cv_content: str
+    kb_sync_status: Optional[str] = "pending"
 
 router = APIRouter(prefix="/cv", tags=["cv"])
 
@@ -67,6 +74,23 @@ async def delete(user_id: str = Depends(get_current_user_id)):
     row = result.data[0]
     delete_cv(row["s3_key"])
     db.table("cv_documents").update({"status": "archived"}).eq("id", row["id"]).execute()
+
+
+@router.patch("/me", response_model=CVMeta)
+async def update_cv_content(body: CVContentUpdate, user_id: str = Depends(get_current_user_id)):
+    db = get_db()
+    result = db.table("cv_documents").select("*").eq("user_id", user_id).eq("status", "active").order("created_at", desc=True).limit(1).execute()
+    if not result.data:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "No active CV found"})
+    row_id = result.data[0]["id"]
+    updated = db.table("cv_documents").update({
+        "cv_content": body.cv_content,
+        "kb_sync_status": body.kb_sync_status,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }).eq("id", row_id).execute()
+    row = updated.data[0]
+    row["file_url"] = get_signed_url(row["s3_key"])
+    return CVMeta(**row)
 
 
 @router.post("/sync")
