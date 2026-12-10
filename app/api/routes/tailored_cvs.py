@@ -43,8 +43,20 @@ async def tailor(body: TailorRequest, user_id: str = Depends(get_current_user_id
 @router.get("/tailored-cvs", response_model=dict)
 async def list_tailored(limit: int = 20, offset: int = 0, user_id: str = Depends(get_current_user_id)):
     db = get_db()
-    result = db.table("tailored_cvs").select("id, user_id, job_title, company, gaps_identified, keywords_added, model_used, created_at").eq("user_id", user_id).order("created_at", desc=True).range(offset, offset + limit - 1).execute()
+    result = db.table("tailored_cvs").select("*").eq("user_id", user_id).order("created_at", desc=True).range(offset, offset + limit - 1).execute()
     return {"data": result.data, "total": len(result.data), "offset": offset}
+
+
+@router.patch("/tailored-cvs/{cv_id}", response_model=TailoredCVOut)
+async def update_tailored(cv_id: str, body: dict, user_id: str = Depends(get_current_user_id)):
+    db = get_db()
+    allowed = {k: v for k, v in body.items() if k in ("cv_content", "job_title", "company")}
+    if not allowed:
+        raise HTTPException(status_code=400, detail={"code": "bad_request", "message": "Nothing to update"})
+    result = db.table("tailored_cvs").update(allowed).eq("id", cv_id).eq("user_id", user_id).execute()
+    if not result.data:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Tailored CV not found"})
+    return TailoredCVOut(**result.data[0])
 
 
 @router.get("/tailored-cvs/{cv_id}", response_model=TailoredCVOut)

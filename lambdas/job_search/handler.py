@@ -116,18 +116,18 @@ def _fetch_careerjet(query: str, location: str, pages: int = 2) -> list[dict]:
     try:
         for page in range(1, pages + 1):
             r = httpx.get(
-                "https://search.api.careerjet.net/v4/query",
+                "https://public.api.careerjet.net/search",
                 params={
                     "locale_code": "en_ZA",
                     "keywords": query,
                     "location": location or "South Africa",
-                    "page_size": 20,
+                    "pagesize": 20,
                     "page": page,
                     "sort": "date",
+                    "affid": settings.careerjet_affid,
                     "user_ip": "1.2.3.4",
                     "user_agent": "JobFitAI/1.0",
                 },
-                auth=(settings.careerjet_affid, ""),
                 headers={"Referer": "https://www.vula-pay.co.za/"},
                 timeout=20,
             )
@@ -175,44 +175,6 @@ def _dedupe(jobs: list[dict]) -> list[dict]:
     return unique
 
 
-def _save_jobs(user_id: str, session_id: str, raw_jobs: list[dict], scored: list[dict]) -> int:
-    db = get_db()
-    score_map = {s["job_id"]: s for s in scored}
-    saved = 0
-
-    for j in raw_jobs:
-        job_id = str(uuid.uuid4())
-        j["id"] = job_id
-        j["user_id"] = user_id
-
-        # Upsert job (skip if source+source_job_id+user_id already exists)
-        try:
-            db.table("jobs").upsert(j, on_conflict="source,source_job_id,user_id").execute()
-        except Exception as e:
-            print(f"[save_jobs] upsert error: {e}")
-            continue
-
-        # Save fit score if scored
-        score = score_map.get(job_id)
-        if score:
-            try:
-                db.table("fit_scores").upsert({
-                    "id": str(uuid.uuid4()),
-                    "job_id": job_id,
-                    "user_id": user_id,
-                    "fit_label": score["fit_label"],
-                    "fit_pct": score["fit_pct"],
-                    "why_fit": score.get("why_fit", []),
-                    "gaps": score.get("gaps", []),
-                    "recommendation": score.get("recommendation", ""),
-                    "scored_at": _now(),
-                }, on_conflict="job_id,user_id").execute()
-                saved += 1
-            except Exception as e:
-                print(f"[save_jobs] fit_score error: {e}")
-
-    return saved
-
 
 # ── Lambda handler ─────────────────────────────────────────────────────────────
 
@@ -233,19 +195,24 @@ def handler(event: dict, context) -> dict:
     query = event.get("query", "")
     location = event.get("location", "South Africa")
     fit_threshold = int(event.get("fit_threshold", 45))
+    job_source = event.get("job_source", "jsearch")
 
     db = get_db()
 
     try:
-        # 1. Fetch jobs from all sources
-        print(f"[job_search] Fetching jobs for: {query} in {location}")
-        jsearch_jobs = _fetch_jsearch(query, location)
-        adzuna_jobs = _fetch_adzuna(query, location)
-        # CareerJet disabled — IP restriction issue, see JFA_Docs/careerjet-issue.md
-        # careerjet_jobs = _fetch_careerjet(query, location)
+        # 1. Fetch jobs based on source preference
+        print(f"[job_search] Fetching jobs for: {query} in {location} (source={job_source})")
+        jsearch_jobs, adzuna_jobs, careerjet_jobs = [], [], []
 
-        all_jobs = _dedupe(jsearch_jobs + adzuna_jobs)
-        print(f"[job_search] Fetched {len(all_jobs)} unique jobs (jsearch={len(jsearch_jobs)}, adzuna={len(adzuna_jobs)})")
+        if job_source in ("jsearch", "auto"):
+            jsearch_jobs = _fetch_jsearch(query, location)
+        if job_source in ("adzuna", "auto"):
+            adzuna_jobs = _fetch_adzuna(query, location)
+        if job_source in ("careerjet", "auto"):
+            careerjet_jobs = _fetch_careerjet(query, location)
+
+        all_jobs = _dedupe(jsearch_jobs + adzuna_jobs + careerjet_jobs)
+        print(f"[job_search] Fetched {len(all_jobs)} unique jobs (jsearch={len(jsearch_jobs)}, adzuna={len(adzuna_jobs)}, careerjet={len(careerjet_jobs)})")
 
         # Update session: jobs_fetched
         db.table("search_sessions").update({
@@ -256,11 +223,12 @@ def handler(event: dict, context) -> dict:
         profile_result = db.table("user_profiles").select("*").eq("user_id", user_id).single().execute()
         profile = profile_result.data or {}
 
-        # Add IDs and user_id before scoring
+        # Add IDs, user_id and fetched_at before scoring
         for j in all_jobs:
             if "id" not in j:
                 j["id"] = str(uuid.uuid4())
             j["user_id"] = user_id
+            j["fetched_at"] = _now()
 
         # 3. Score with Bedrock (batch, max 20 at a time to stay within token limits)
         scored = []
@@ -279,7 +247,6 @@ def handler(event: dict, context) -> dict:
         score_map = {s["job_id"]: s for s in scored}
         saved = 0
         for j in all_jobs:
-            j["user_id"] = user_id  # ensure user_id is set before upsert
             try:
                 db.table("jobs").upsert(j, on_conflict="source,source_job_id,user_id").execute()
             except Exception as e:

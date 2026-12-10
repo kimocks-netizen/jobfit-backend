@@ -53,6 +53,7 @@ async def trigger_search(body: JobSearchRequest, user_id: str = Depends(get_curr
                 "location": body.location or "South Africa",
                 "work_mode": body.work_mode,
                 "fit_threshold": body.fit_threshold,
+                "job_source": body.job_source,
             }),
         )
     except Exception as e:
@@ -120,6 +121,17 @@ async def list_jobs(
 
     jobs.sort(key=lambda j: j["fit_score"]["fit_pct"], reverse=True)
     return {"data": jobs, "total": len(jobs), "offset": offset}
+
+
+@router.patch("/{job_id}/star", response_model=dict)
+async def toggle_star(job_id: str, user_id: str = Depends(get_current_user_id)):
+    db = get_db()
+    result = db.table("jobs").select("starred").eq("id", job_id).eq("user_id", user_id).single().execute()
+    if not result.data:
+        raise HTTPException(status_code=404, detail={"code": "not_found", "message": "Job not found"})
+    new_val = not result.data["starred"]
+    db.table("jobs").update({"starred": new_val}).eq("id", job_id).eq("user_id", user_id).execute()
+    return {"starred": new_val}
 
 
 @router.get("/{job_id}", response_model=dict)

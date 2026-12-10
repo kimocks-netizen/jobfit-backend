@@ -57,6 +57,7 @@ class JobSearchRequest(BaseModel):
     work_mode: Optional[str] = None
     time_filter: str = "last_week"
     fit_threshold: int = 45
+    job_source: str = "jsearch"  # auto | jsearch | adzuna | careerjet
 
 
 class SearchSessionOut(BaseModel):
