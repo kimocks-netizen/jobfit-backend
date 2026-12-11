@@ -117,6 +117,7 @@ class TailorRequest(BaseModel):
     job_title: Optional[str] = None
     company: Optional[str] = None
     job_id: Optional[str] = None
+    notes: Optional[str] = None
 
 
 class TailoredCVOut(BaseModel):

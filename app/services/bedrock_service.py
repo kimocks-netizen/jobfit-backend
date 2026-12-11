@@ -33,20 +33,31 @@ def invoke_claude(system_prompt: str, user_message: str, model_id: str = HAIKU, 
     return result["content"][0]["text"]
 
 
-def tailor_cv(cv_content: str, job_description: str) -> dict:
+def tailor_cv(cv_content: str, job_description: str, notes: str = "") -> dict:
+    notes_section = f"\n\nCANDIDATE NOTES (treat these as facts — use them to resolve gaps and clarify equivalences):\n{notes}" if notes.strip() else ""
+
     system = """You are a professional CV writer. You will receive a CV and a job description.
 Rewrite the CV to match the job description. Keep all facts true — do not invent experience.
 Highlight matching skills, reorder bullet points by relevance, adjust the professional summary
 to mirror the job title and key requirements, and naturally incorporate the top keywords.
 
+IMPORTANT gap identification rules:
+- Only flag something as a gap if it is GENUINELY missing from the candidate's background
+- Do NOT flag semantic equivalences as gaps. Examples:
+  * "BSc Computer Science & Informatics" = "BSc CS/Engineering" — same qualification, different wording
+  * "AWS Lambda/S3/API Gateway" experience = "cloud infrastructure" experience
+  * "FastAPI" = "Python REST API framework" experience
+- If the candidate notes clarify an equivalence, accept it and do NOT list it as a gap
+- Gaps should only be things the candidate truly lacks, not wording differences
+
 Respond with valid JSON only in this exact format:
 {
   "cv_content": "the full rewritten CV text",
-  "gaps_identified": ["gap 1", "gap 2"],
+  "gaps_identified": ["genuine gap 1", "genuine gap 2"],
   "keywords_added": ["keyword 1", "keyword 2"]
 }"""
 
-    user = f"JOB DESCRIPTION:\n{job_description}\n\nCV:\n{cv_content}"
+    user = f"JOB DESCRIPTION:\n{job_description}\n\nCV:\n{cv_content}{notes_section}"
     raw = invoke_claude(system, user)
 
     try:

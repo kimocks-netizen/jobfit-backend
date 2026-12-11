@@ -21,7 +21,7 @@ async def tailor(body: TailorRequest, user_id: str = Depends(get_current_user_id
     cv_content = cv_result.data[0]["cv_content"]
 
     # Call Bedrock
-    result = tailor_cv(cv_content, body.job_description)
+    result = tailor_cv(cv_content, body.job_description, notes=body.notes or "")
 
     now = datetime.now(timezone.utc).isoformat()
     row = {
