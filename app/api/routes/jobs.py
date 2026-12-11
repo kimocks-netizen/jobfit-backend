@@ -120,6 +120,17 @@ async def list_jobs(
             jobs.append(j)
 
     jobs.sort(key=lambda j: j["fit_score"]["fit_pct"], reverse=True)
+
+    # Mark applied — check if any application matches title+company
+    apps_result = db.table("applications").select("job_title,company").eq("user_id", user_id).execute()
+    applied_set = {
+        (a["job_title"].lower().strip(), a["company"].lower().strip())
+        for a in (apps_result.data or [])
+    }
+    for j in jobs:
+        key = (j.get("title", "").lower().strip(), j.get("company", "").lower().strip())
+        j["applied"] = key in applied_set
+
     return {"data": jobs, "total": len(jobs), "offset": offset}
 
 
