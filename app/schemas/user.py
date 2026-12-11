@@ -25,6 +25,7 @@ class ProfileOut(BaseModel):
     avoid_keywords: list[str]
     summary: Optional[str] = None
     job_source_preference: str = "jsearch"
+    cv_header_style: str = "blue"
     updated_at: Optional[datetime] = None
 
 
@@ -47,8 +48,7 @@ class ProfileUpdateRequest(BaseModel):
     avoid_keywords: Optional[list[str]] = None
     summary: Optional[str] = None
     job_source_preference: Optional[str] = None
-
-    @field_validator('full_name')
+    cv_header_style: Optional[str] = None
     @classmethod
     def validate_full_name(cls, v: Optional[str]) -> Optional[str]:
         if v is not None and len(v.strip()) > 100:
